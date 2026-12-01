@@ -14,59 +14,41 @@ const wait_period = 1000 * 60 // 60sec
 var last_failed_request = 0;
 var failiure_level = 0;
 
-function processData(body,withgraph) {
-  
-  var chartData = [];
-  var aaredata = JSON.parse(body);
-  var aaretemperaturestring = aaredata.aare.temperature.toString();
-  var loc  = aaredata.aare.location;
-  var temperature_text = aaredata.aare.temperature_text;
-  
-  aaretemperaturestring = loc + " " +  aaretemperaturestring + "°";
-  
-    
-  var temp_past = aaredata.aarepast;
-  var size_of_temp_past = temp_past.length;
-    
-  var end = Math.min(7*37, size_of_temp_past);
- 
-  for (let i = 0; i < Math.floor(end/7); i++) {
-    chartData[i]=Math.round(100*temp_past[7*i].temperature);
-  }
-  
-  var min = Math.min(...chartData); 
-  var max = Math.max(...chartData);
+function processData(body, withGraph) {
+  const data = JSON.parse(body);
+  const { location, temperature, temperature_text } = data.aare;
+  const frames = [
+    { text: location + " " + temperature.toString() + "°", icon: null },
+    { text: temperature_text, icon: 2355 }
+  ];
 
-  
-  for (let i = 0; i < 37; i++) {
-    chartData[i]=Math.round((chartData[i]-min)*8/(max-min));
-  }
-  
-  
-  var result;
-  if (withgraph=="true" ||
-      withgraph=="1"
-  ){
-	  result = {"frames":[
-		{"text":aaretemperaturestring,"icon":null},
-		{"text":temperature_text,"icon":2355},
-		{"index":1,"chartData":chartData} 
-	  ]};
-  }
-  else if (withgraph=="false" ||
-           withgraph=="0"
-  ){
-	  result = {"frames":[
-		{"text":aaretemperaturestring,"icon":null},
-		{"text":temperature_text,"icon":2355}
-	  ]};
-  }
+  if (withGraph === "false" || withGraph === "0") return { frames };
+  if (withGraph !== "true" && withGraph !== "1") return;
 
-   
-  return result;
+  const history = data.aarepast;
+  if (!Array.isArray(history)) return { frames };
 
+  const sampleInterval = 7;
+  const maxSamples = 37;
+  const maxChartValue = 8;
+  const samples = [];
+  const end = Math.min(history.length, sampleInterval * maxSamples);
+
+  for (let i = 0; i < end; i += sampleInterval) {
+    const reading = history[i]?.temperature;
+    if (Number.isFinite(reading)) samples.push(Math.round(100 * reading));
+  }
+  if (samples.length === 0) return { frames };
+
+  const min = Math.min(...samples);
+  const range = Math.max(...samples) - min;
+  const chartData = samples.map(sample =>
+    range === 0 ? maxChartValue / 2 : Math.round((sample - min) * maxChartValue / range)
+  );
+
+  frames.push({ index: 1, chartData });
+  return { frames };
 }
-
 
 
 app.get("/", (req, res) => {
