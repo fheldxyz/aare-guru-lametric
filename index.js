@@ -79,7 +79,11 @@ app.get("/", (req, res) => {
         + "&" 
         + `app=xyz.fheld.lametric.aaretemperatur&version=${version}`,
         { dispatcher: upstreamDispatcher })
-      .then(r=>r.text())
+      .then(async response => {
+        if (response.ok) return response.text();
+        await response.body?.cancel();
+        throw new Error(`Aare.guru returned HTTP ${response.status}`);
+      })
       .then((response)=>processData(response,req.query.graph || "false" ))
       .then(response => {
           res.send(response)
