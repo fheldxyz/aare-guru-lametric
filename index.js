@@ -1,6 +1,8 @@
 "use strict";
 
 const express = require("express");
+const { Agent, fetch, interceptors } = require("undici");
+const upstreamDispatcher = new Agent().compose(interceptors.cache());
 const app = express();
 const port = process.env.PORT || 3000; //heroku and others use 'process.env.PORT'
 const errorFrame = {"frames":[{"text":"ke ahnig","icon":null}]};
@@ -74,7 +76,8 @@ app.get("/", (req, res) => {
         "https://aareguru.existenz.ch/v2018/current?city="
         + req.query.city 
         + "&" 
-        + "app=xyz.fheld.lametric.aaretemperatur&version=1.1.1")
+        + "app=xyz.fheld.lametric.aaretemperatur&version=1.1.1",
+        { dispatcher: upstreamDispatcher })
       .then(r=>r.text())
       .then((response)=>processData(response,req.query.graph || "false" ))
       .then(response => {
