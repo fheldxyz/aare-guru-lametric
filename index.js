@@ -5,7 +5,7 @@ const { Agent, fetch, interceptors } = require("undici");
 const { version } = require("./package.json");
 const upstreamDispatcher = new Agent().compose(interceptors.cache());
 const app = express();
-const port = process.env.PORT || 3000; //heroku and others use 'process.env.PORT'
+const port = process.env.PORT || 3000;
 const errorFrame = {"frames":[{"text":"ke ahnig","icon":null}]};
 const timeoutFrame = {"frames":[{"text":"ke plan","icon":null}]};
 
