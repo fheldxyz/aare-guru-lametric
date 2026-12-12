@@ -3,23 +3,24 @@
 const express = require("express");
 const { Agent, fetch, interceptors } = require("undici");
 const { version } = require("./package.json");
+
 const upstreamDispatcher = new Agent().compose(interceptors.cache());
 const app = express();
 const port = process.env.PORT || 3000;
-const errorFrame = {"frames":[{"text":"ke ahnig","icon":null}]};
-const timeoutFrame = {"frames":[{"text":"ke plan","icon":null}]};
+const errorFrame = { frames: [{ text: "ke ahnig", icon: null }] };
+const timeoutFrame = { frames: [{ text: "ke plan", icon: null }] };
 
+const waitPeriodMs = 60_000;
+let lastFailedRequest = 0;
+let failureLevel = 0;
 
-const wait_period = 1000 * 60 // 60sec
-var last_failed_request = 0;
-var failiure_level = 0;
+function processData(data, withGraph) {
+  if (data?.aare?.temperature == null) return errorFrame;
 
-function processData(body, withGraph) {
-  const data = JSON.parse(body);
-  const { location, temperature, temperature_text } = data.aare;
+  const { location, temperature, temperature_text: temperatureText } = data.aare;
   const frames = [
-    { text: location + " " + temperature.toString() + "°", icon: null },
-    { text: temperature_text, icon: 2355 }
+    { text: `${location} ${temperature}°`, icon: null },
+    { text: temperatureText, icon: 2355 }
   ];
 
   if (withGraph === "false" || withGraph === "0") return { frames };
@@ -42,45 +43,42 @@ function processData(body, withGraph) {
 
   const min = Math.min(...samples);
   const range = Math.max(...samples) - min;
-  const chartData = samples.map(sample =>
-    range === 0 ? maxChartValue / 2 : Math.round((sample - min) * maxChartValue / range)
+  const chartData = samples.map((sample) =>
+    range === 0
+      ? maxChartValue / 2
+      : Math.round(((sample - min) * maxChartValue) / range)
   );
 
   frames.push({ index: 1, chartData });
   return { frames };
 }
 
+app.get("/", async (req, res) => {
+  if (Date.now() - lastFailedRequest < waitPeriodMs * failureLevel) {
+    return res.send(timeoutFrame);
+  }
 
-app.get("/", (req, res) => {
-    if (Date.now() - last_failed_request < wait_period * failiure_level) {
-      res.send(timeoutFrame)
-    } else {
-      fetch(
-        "https://aareguru.existenz.ch/v2018/current?city="
-        + req.query.city 
-        + "&" 
-        + `app=xyz.fheld.lametric.aaretemperatur&version=${version}`,
-        { dispatcher: upstreamDispatcher })
-      .then(async response => {
-        if (response.ok) return response.text();
-        await response.body?.cancel();
-        throw new Error(`Aare.guru returned HTTP ${response.status}`);
-      })
-      .then((response)=>processData(response,req.query.graph || "false" ))
-      .then(response => {
-          res.send(response)
-          last_failed_request = 0;
-          failiure_level = 0;
-      })
-
-      .catch(error => {
-          failiure_level++;
-          last_failed_request = Date.now();
-          console.log("Failiure Level is: ", failiure_level);
-          console.dir(error, { depth: null });
-          res.send(errorFrame)
-      })
+  try {
+    const url =
+      `https://aareguru.existenz.ch/v2018/current?city=${req.query.city}` +
+      `&app=xyz.fheld.lametric.aaretemperatur&version=${version}`;
+    const response = await fetch(url, { dispatcher: upstreamDispatcher });
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new Error(`Aare.guru returned HTTP ${response.status}`);
     }
-})
+
+    const data = await response.json();
+    res.send(processData(data, req.query.graph || "false"));
+    lastFailedRequest = 0;
+    failureLevel = 0;
+  } catch (error) {
+    failureLevel++;
+    lastFailedRequest = Date.now();
+    console.log("Failure level:", failureLevel);
+    console.dir(error, { depth: null });
+    res.send(errorFrame);
+  }
+});
 
 app.listen(port);
